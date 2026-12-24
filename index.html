@@ -681,8 +681,15 @@ async function asMigrar4(){if(S.cfg.migAssin4||!S.cfg.migAssin2||!db||!['assin',
   if(a)await put('assin','fx_99freelas',{...a,rec:'recorrente',per:'mensal',prox:'2026-12-30',data:'',forma:'Cartão de crédito',card:pp,st:'ativa',obs:'Assinatura mensal, cobrada todo dia 30 no cartão PicPay.'})}
 async function asMigrar5(){if(S.cfg.migAssin5||!S.cfg.migAssin4||!db||!LD.has('assin'))return;const a=S.assin.fx_99freelas;if(a&&a.rec!=='recorrente')return;const o={...S.cfg,migAssin5:true};S.cfg=o;if(!await put('config','geral',o))return;
   if(a&&!(+a.v>0))await put('assin','fx_99freelas',{...a,v:89.9,moeda:'BRL'})}
+async function asMigrar6(){if(S.cfg.migAssin6||!S.cfg.migAssin5||!db||!['assin','cards','lanc','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin6:true};S.cfg=o;if(!await put('config','geral',o))return;
+  const pp=Object.keys(S.cards).find(k=>/picpay/i.test(S.cards[k].nome||''))||'picpay',c={...(S.cards[pp]||{nome:'PicPay',limite:0})};
+  if(!(+c.fecha&&+c.vence)){c.fecha=14;c.vence=20;if(!await put('cards',pp,c))return}
+  const ex=L().find(x=>x.tp==='s'&&x.st!=='canc'&&/claude/i.test((x.desc||'')+' '+(x.quem||''))&&(x.d==='2026-12-24'||x.pg==='2026-12-24'));
+  const base=ex?{...S.lanc[ex.id]}:{at:Date.now()};
+  await put('lanc',ex?ex.id:'cc_claude_20261224',{...base,tp:'s',st:'pend',v:550,desc:'Claude Max – assinatura mensal',quem:'Claude Max',cat:'Assinaturas e ferramentas',d:'2026-12-24',pg:'',forma:'Cartão de crédito',card:pp,conta:'',venc:dueFor(c,'2026-12-24',0),obs:'US$ 100,00 cobrados em R$ 550,00',as:'fx_claudemax'});
+  const cm=S.assin.fx_claudemax;if(cm&&(!cm.prox||cm.prox<='2026-12-24'))await put('assin','fx_claudemax',{...cm,prox:'2027-01-24'})}
 let asRun=false,asDeNovo=false;
-async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5()}}while(asDeNovo)}finally{asRun=false}}
+async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6()}}while(asDeNovo)}finally{asRun=false}}
 async function asMig1(){if(S.cfg.migAssin)return;if(!db||!['fixas','assin','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin:true};S.cfg=o;if(!await put('config','geral',o))return;
   for(const[id,f]of Object.entries(S.fixas)){if(f.cat!=='Assinaturas e ferramentas'||S.assin[id])continue;
     const a={nome:f.nome,cat:/claude|gemini|gpt|ia\b/i.test(f.nome)?'Inteligência artificial':/cloud|drive|tb\b|google/i.test(f.nome)?'Armazenamento':'Outros',rec:'recorrente',per:'mensal',v:+f.v||0,moeda:f.moeda||'BRL',prox:'',forma:f.forma||'Cartão de crédito',card:f.card||'',st:f.st==='contratar'?'contratar':f.st==='cancelada'?'cancelada':'ativa',obs:f.obs||'',at:Date.now()};
