@@ -722,6 +722,7 @@ const ASCAT=['Inteligência artificial','Streaming e entretenimento','Armazename
 const asMeses={mensal:1,trimestral:3,semestral:6,anual:12};
 function asAdd(d,per,k){if(per==='semanal'){const t=new Date(d+'T12:00:00');t.setDate(t.getDate()+7*k);return t.toISOString().slice(0,10)}
   const[y,m,dd]=P(d),[y2,m2]=addM(y,m,(asMeses[per]||1)*k);return D(y2,m2,Math.min(dd,dim(y2,m2)))}
+const asNext=(a,d)=>{const n=asAdd(d,a.per,1);if(!+a.dia||a.per==='semanal')return n;const[y,m]=P(n);return D(y,m,Math.min(+a.dia,dim(y,m)))};
 const asBRL=a=>a.moeda==='USD'?0:(+a.v||0);
 const asUSDmes=a=>a.moeda!=='USD'?0:(+a.v||0)*(a.per==='semanal'?52/12:1/(asMeses[a.per]||1));
 const usd=n=>'US$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -779,8 +780,14 @@ async function asMigrar10(){if(S.cfg.migCt10||!S.cfg.migAssin9||!db||!['contas',
   await cd('itau_fisico',{nome:'Itaú físico Jhennifer',fecha:3,vence:10,limite:900,final:'8630',conta:'itau_jhennifer'});
   await cd('itau_online',{nome:'Itaú online Jhennifer',fecha:3,vence:10,limite:550,final:'7648',conta:'itau_jhennifer'});
   await cd('santander_jhennifer',{nome:'Santander Jhennifer',fecha:26,vence:30,limite:100,final:'8080',conta:'santander_jhennifer'})}
+async function asMigrar11(){if(S.cfg.migAssin11||!S.cfg.migCt10||!db||!['assin','cards','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin11:true};S.cfg=o;if(!await put('config','geral',o))return;
+  const pp=Object.keys(S.cards).find(k=>/picpay/i.test(S.cards[k].nome||''))||'picpay';
+  const id=Object.keys(S.assin).find(k=>/spotify/i.test(S.assin[k].nome||''))||'as_spotify';
+  await put('assin',id,{...(S.assin[id]||{at:Date.now()}),nome:'Spotify',cat:'Streaming e entretenimento',rec:'recorrente',per:'mensal',v:23.9,moeda:'BRL',prox:'2026-12-31',dia:31,data:'',forma:'Cartão de crédito',card:pp,st:'ativa',obs:'Cobrado todo dia 31 no cartão PicPay (em meses mais curtos, no último dia).'});
+  const cm=S.assin.fx_claudemax;if(cm&&!cm.dia)await put('assin','fx_claudemax',{...cm,dia:24});
+  const nf=S.assin.fx_99freelas;if(nf&&!nf.dia)await put('assin','fx_99freelas',{...nf,dia:30})}
 let asRun=false,asDeNovo=false;
-async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7();await asMigrar8();await asMigrar9();await asMigrar10()}}while(asDeNovo)}finally{asRun=false}}
+async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7();await asMigrar8();await asMigrar9();await asMigrar10();await asMigrar11()}}while(asDeNovo)}finally{asRun=false}}
 async function asMig1(){if(S.cfg.migAssin)return;if(!db||!['fixas','assin','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin:true};S.cfg=o;if(!await put('config','geral',o))return;
   for(const[id,f]of Object.entries(S.fixas)){if(f.cat!=='Assinaturas e ferramentas'||S.assin[id])continue;
     const a={nome:f.nome,cat:/claude|gemini|gpt|ia\b/i.test(f.nome)?'Inteligência artificial':/cloud|drive|tb\b|google/i.test(f.nome)?'Armazenamento':'Outros',rec:'recorrente',per:'mensal',v:+f.v||0,moeda:f.moeda||'BRL',prox:'',forma:f.forma||'Cartão de crédito',card:f.card||'',st:f.st==='contratar'?'contratar':f.st==='cancelada'?'cancelada':'ativa',obs:f.obs||'',at:Date.now()};
@@ -830,7 +837,7 @@ function formAssin(id){const a=id?S.assin[id]:{rec:'recorrente',per:'mensal',moe
   delBtn(async()=>{if(await rm('assin',id)){close();toast('Excluída')}});
   $('#mF').onsubmit=async e=>{e.preventDefault();const av=$('#aR').value==='avulsa',cc=$('#aF').value==='Cartão de crédito';
     const o={...(id?S.assin[id]:{at:Date.now()}),nome:$('#aN').value.trim(),rec:av?'avulsa':'recorrente',per:$('#aP').value,v:r2(+$('#aV').value||0),moeda:$('#aM').value,prox:av?'':$('#aX').value,data:av?$('#aD').value:'',st:$('#aS').value,cat:$('#aC').value,forma:$('#aF').value,card:cc?$('#aK').value:'',link:$('#aL').value.trim(),obs:$('#aO').value.trim()};
-    if(!o.nome){toast('Informe o nome');return}if(!av&&!(o.v>0)){toast('Informe o valor da assinatura');return}
+    if(!av&&o.prox&&o.prox!==(id?S.assin[id].prox:''))o.dia=+o.prox.slice(8,10);if(!o.nome){toast('Informe o nome');return}if(!av&&!(o.v>0)){toast('Informe o valor da assinatura');return}
     if(await put('assin',id||nid('a'),o)){close();toast('Salvo')}}}
 function asReg(id,d0){const a=S.assin[id];if(!a)return;const vb=asBRL(a);
   modal(`<h2 id="mTit">Registrar cobrança · ${esc(a.nome)}</h2><form id="mF" class="f">
@@ -842,7 +849,7 @@ function asReg(id,d0){const a=S.assin[id];if(!a)return;const vb=asBRL(a);
   <label class="w">Observações<textarea id="gO" rows="2">${a.moeda==='USD'?`US$ ${(+a.v||0).toFixed(2)}`:''}</textarea></label></form>
   <p class="small mute" id="gH" style="margin:8px 0 0"></p>${acts(false)}`);
   const sync=()=>{const cc=$('#gF').value==='Cartão de crédito';$('#gKL').style.display=cc?'':'none';$('#gCL').style.display=cc?'none':'';
-    $('#gH').textContent=(cc?'No cartão: entra na fatura e fica a pagar até você pagar a fatura.':'Entra como despesa paga nesta data.')+(a.rec==='avulsa'?' Fica no histórico de '+a.nome+'.':' A próxima cobrança passa para '+br(asAdd(a.prox||$('#gD').value,a.per,1))+'.')};
+    $('#gH').textContent=(cc?'No cartão: entra na fatura e fica a pagar até você pagar a fatura.':'Entra como despesa paga nesta data.')+(a.rec==='avulsa'?' Fica no histórico de '+a.nome+'.':' A próxima cobrança passa para '+br(asNext(a,a.prox||$('#gD').value))+'.')};
   sync();$('#gF').onchange=sync;$('#gD').onchange=sync;$('#mX').onclick=close;
   $('#mF').onsubmit=async e=>{e.preventDefault();const v=r2(+$('#gV').value);if(!(v>0)){toast('Informe o valor');return}
     const d=$('#gD').value||today(),cc=$('#gF').value==='Cartão de crédito',card=cc?$('#gK').value:'';if(cc&&!S.cards[card]){toast('Escolha o cartão');return}
@@ -850,7 +857,7 @@ function asReg(id,d0){const a=S.assin[id];if(!a)return;const vb=asBRL(a);
     const o={tp:'s',v,desc:a.nome,quem:a.nome,cat:'Assinaturas e ferramentas',d,forma:$('#gF').value,card,obs:$('#gO').value.trim(),as:id,at:Date.now()};
     if(cc)Object.assign(o,{st:'pend',venc:dueFor(S.cards[card],d,0)});else Object.assign(o,{st:'ok',pg:d,venc:'',conta:$('#gC').value});
     if(!await put('lanc',nid('l'),o))return;
-    const n=a.rec==='avulsa'?{...a,data:'',ultima:d}:{...a,prox:asAdd(a.prox||d,a.per,1)};
+    const n=a.rec==='avulsa'?{...a,data:'',ultima:d}:{...a,prox:asNext(a,a.prox||d)};
     if(await put('assin',id,n)){close();toast('Cobrança registrada')}}}
 
 /* ---------- dívidas ---------- */
