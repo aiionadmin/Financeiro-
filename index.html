@@ -132,7 +132,7 @@ details.fat{border:1px solid var(--line);margin-bottom:8px}details.fat summary{d
 
 <section id="v-dividas" hidden><div class="hd"><div><h2>Dívidas</h2><p>Empréstimos, acordos e parcelamentos fora do cartão.</p></div><button class="pri" id="dNovo">+ Nova dívida</button></div><div class="kpis" id="dK"></div><div id="dList"></div></section>
 
-<section id="v-invest" hidden><div class="hd"><div><h2>Investimentos</h2><p>Dinheiro aplicado não é despesa: continua seu, só mudou de lugar.</p></div><button class="pri" data-new="i">+ Aplicação</button></div><div class="kpis" id="iK"></div><div class="grid2"><div class="box"><h3>Aplicado por mês</h3><div class="bars" id="iMes"></div></div><div class="box"><h3>Últimas aplicações</h3><div id="iList"></div></div></div></section>
+<section id="v-invest" hidden><div class="hd"><div><h2>Investimentos</h2><p>Dinheiro aplicado não é despesa: continua seu, só mudou de lugar.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="iRendB">+ Rendimento</button><button class="pri" data-new="i">+ Aplicação</button></div></div><div class="kpis" id="iK"></div><div class="cards" id="iCt"></div><div class="grid2"><div class="box"><h3>Aplicado por mês</h3><div class="bars" id="iMes"></div></div><div class="box"><h3>Últimas aplicações</h3><div id="iList"></div></div></div></section>
 
 <section id="v-notas" hidden><div class="hd"><div><h2>Notas fiscais</h2><p>Cada NFS ligada ao recebimento, com o PDF no Drive da AIION.</p></div></div><div class="kpis" id="nK"></div>
 <div class="filt"><select id="nF" aria-label="Filtro"><option value="">Todas</option><option value="emitida">Emitidas</option><option value="pendente">Faltam emitir</option></select></div><div id="nList"></div></section>
@@ -534,10 +534,10 @@ function ctInfo(id){const c=S.contas[id]||{},m=ctMov(id),saldo=(+c.saldoIni||0)+
   const mm=m.filter(r=>r.d.slice(0,7)===ym&&r.x.tp!=='i');return{m,saldo,inv,ent:mm.filter(r=>r.v>0).reduce((t,r)=>t+r.v,0),sai:-mm.filter(r=>r.v<0).reduce((t,r)=>t+r.v,0)}}
 $('#ctNovo').onclick=()=>formConta();$('#ctTr').onclick=()=>formTransf();
 $('#ctSel').addEventListener('input',e=>{selCt=e.target.value;rContas()});
-function rContas(){const ids=Object.keys(S.contas);if(!selCt||!S.contas[selCt])selCt=ids[0]||'';
+function rContas(){const ids=Object.keys(S.contas).filter(i=>S.contas[i].tipo!=='investimento');if(!selCt||!S.contas[selCt])selCt=ids[0]||'';
   const inf=Object.fromEntries(ids.map(i=>[i,ctInfo(i)])),semConta=L().filter(x=>ok(x)&&x.tp!=='x'&&!x.conta);
   const real=i=>{const c=S.contas[i];return c.saldoReal!==undefined&&c.saldoReal!==''&&c.saldoReal!==null?+c.saldoReal:inf[i].saldo};const dif=ids.reduce((t,i)=>t+(inf[i].saldo-real(i)),0);
-  kpis('#ctK',[['Saldo total (contas + investimentos)',ids.reduce((t,i)=>t+real(i),0),'','saldo real informado, quando houver'],['Sem conta informada',String(semConta.length),semConta.length?'neg':'',brl(sum(semConta))]]);
+  kpis('#ctK',[['Saldo total das contas',ids.reduce((t,i)=>t+real(i),0),'','saldo real informado, quando houver'],['Sem conta informada',String(semConta.length),semConta.length?'neg':'',brl(sum(semConta))]]);
   $('#ctList').innerHTML=ids.length?ids.map(i=>{const c=S.contas[i],f=inf[i];return`<div class="cc" style="${i===selCt?'border-color:var(--ink)':''}"><div class="nm">${esc(c.nome)}</div><div class="s">${esc(CTT[c.tipo]||'Conta')}${c.banco?' · '+esc(c.banco):''}${c.agencia?' · ag. '+esc(c.agencia):''}${c.numero?' · conta '+esc(c.numero):''}</div>${c.titular?`<div class="s">${esc(c.titular)}</div>`:''}
   ${c.saldoReal!==undefined&&c.saldoReal!==''&&c.saldoReal!==null?`<div class="s" style="margin-top:8px">Saldo real${c.saldoRealData?' em '+br(c.saldoRealData):''}</div><div class="n">${brl(c.saldoReal)}</div>`:`<div class="s" style="margin-top:8px">Saldo${c.saldoIni===undefined||c.saldoIni===''||c.saldoIni===null?' pelos lançamentos (sem saldo inicial)':''}</div><div class="n ${f.saldo<0?'neg':''}">${brl(f.saldo)}</div>`}
   <div class="s">Em ${esc(ymS(ym))}: entrou ${brl(f.ent)} · saiu ${brl(f.sai)}</div><div style="display:flex;gap:8px;margin-top:auto;flex-wrap:wrap">${c.tipo==='investimento'?`<button class="pri tiny" data-rend="${esc(i)}">+ Rendimento</button>`:''}<button class="tiny" data-ex="${esc(i)}">Ver extrato</button><button class="tiny" data-ec="${esc(i)}">Editar</button></div></div>`}).join(''):'<div class="empty">Nenhuma conta cadastrada.</div>';
@@ -550,6 +550,8 @@ function rContas(){const ids=Object.keys(S.contas);if(!selCt||!S.contas[selCt])s
 }
 $('#ctList').addEventListener('click',e=>{const rr=e.target.closest('[data-rend]');if(rr)return formRend(rr.dataset.rend);const x=e.target.closest('[data-ex]');if(x){selCt=x.dataset.ex;rContas();$('#ctEx').scrollIntoView({behavior:'smooth'});return}const ed=e.target.closest('[data-ec]');if(ed)formConta(ed.dataset.ec)});
 $('#ctEx').addEventListener('click',e=>{if(e.target.closest('a'))return;const r=e.target.closest('tr[data-id]');if(!r)return;const x=S.lanc[r.dataset.id];if(x?.tp==='x')formTransf(r.dataset.id);else formLanc(r.dataset.id)});
+$('#iCt').addEventListener('click',e=>{const r=e.target.closest('[data-rend]');if(r)return formRend(r.dataset.rend);const c=e.target.closest('[data-eci]');if(c)formConta(c.dataset.eci)});
+$('#iRendB').onclick=()=>{const i=Object.keys(S.contas).find(k=>S.contas[k].tipo==='investimento');if(i)formRend(i)};
 function formRend(cid){const c=S.contas[cid];if(!c)return;const temReal=c.saldoReal!==undefined&&c.saldoReal!==''&&c.saldoReal!==null;
   const hist=L().filter(x=>x.conta===cid&&x.cat==='Rendimento de investimento'&&x.st!=='canc').sort((a,b)=>rd(b)<rd(a)?-1:1);
   modal(`<h2 id="mTit">Rendimento · ${esc(c.nome)}</h2><form id="mF" class="f">
@@ -839,7 +841,9 @@ function formDiv(id){const d=id?S.divs[id]:{pagas:0};
   $('#mF').onsubmit=async e=>{e.preventDefault();if(await put('divs',id||nid('d'),{nome:$('#yN').value.trim(),credor:$('#yC').value.trim(),n:+$('#yT').value||0,pagas:+$('#yP').value||0,vp:r2(+$('#yV').value||0),dia:+$('#yD').value||0,obs:$('#yO').value.trim()})){close();toast('Salvo')}}}
 
 /* ---------- investimentos ---------- */
-function rInvest(){const all=L(),inv=all.filter(x=>x.tp==='i'&&ok(x)),resg=all.filter(x=>x.tp==='e'&&ok(x)&&x.cat==='Resgate de investimento'),rend=all.filter(x=>x.tp==='e'&&ok(x)&&x.cat==='Rendimento de investimento');
+function rInvest(){const ics=Object.entries(S.contas).filter(([i,c])=>c.tipo==='investimento');
+  $('#iCt').innerHTML=ics.map(([i,c])=>{const f=ctInfo(i),tem=c.saldoReal!==undefined&&c.saldoReal!==''&&c.saldoReal!==null;return`<div class="cc"><div class="nm">${esc(c.nome)}</div><div class="s">${esc(c.banco||'Investimento')}</div><div class="s" style="margin-top:8px">${tem?'Saldo real'+(c.saldoRealData?' em '+br(c.saldoRealData):''):'Saldo pelos lançamentos'}</div><div class="n pos">${brl(tem?c.saldoReal:f.saldo)}</div><div class="s">Em ${esc(ymS(ym))}: entrou ${brl(f.ent)} · saiu ${brl(f.sai)}</div><div style="display:flex;gap:8px;margin-top:auto;flex-wrap:wrap"><button class="pri tiny" data-rend="${esc(i)}">+ Rendimento</button><button class="tiny" data-eci="${esc(i)}">Editar</button></div></div>`}).join('');
+  $('#iRendB').style.display=ics.length?'':'none';const all=L(),inv=all.filter(x=>x.tp==='i'&&ok(x)),resg=all.filter(x=>x.tp==='e'&&ok(x)&&x.cat==='Resgate de investimento'),rend=all.filter(x=>x.tp==='e'&&ok(x)&&x.cat==='Rendimento de investimento');
   kpis('#iK',[['Saldo investido',sum(inv)+sum(rend)-sum(resg),'pos','aplicado + rendimentos − resgates'],['Total aplicado',sum(inv)],['Rendimentos',sum(rend),'pos'],['Resgatado',sum(resg)]]);
   const ms=[];for(let k=-5;k<=0;k++){const[y,m]=addM(...P(ym),k);ms.push(y+'-'+p2(m))}const v=ms.map(mm=>sum(inv.filter(x=>rd(x).slice(0,7)===mm))),mx=Math.max(1,...v);
   $('#iMes').innerHTML=ms.map((mm,i)=>`<div class="r"><span class="small mute">${ymS(mm)}</span><div style="display:flex;align-items:center;gap:8px"><div class="b" style="width:${v[i]/mx*80}%;background:var(--ink)"></div><span class="small">${brl(v[i])}</span></div></div>`).join('');
