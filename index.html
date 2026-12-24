@@ -648,7 +648,7 @@ function formFixa(id){const f=id?S.fixas[id]:{tipo:'fixa',moeda:'BRL',st:'ativa'
 /* ---------- ferramentas e assinaturas ---------- */
 const ASST={ativa:'Ativa',teste:'Em teste grátis',contratar:'A contratar',cancelada:'Cancelada'};
 const ASPER={semanal:['Semanal','semana'],mensal:['Mensal','mês'],trimestral:['Trimestral','trimestre'],semestral:['Semestral','semestre'],anual:['Anual','ano']};
-const ASCAT=['Inteligência artificial','Armazenamento','Design e vídeo','Produtividade','Plataformas','Domínio e hospedagem','Software','Marketing','Outros'];
+const ASCAT=['Inteligência artificial','Streaming e entretenimento','Armazenamento','Design e vídeo','Produtividade','Plataformas','Domínio e hospedagem','Software','Marketing','Outros'];
 const asMeses={mensal:1,trimestral:3,semestral:6,anual:12};
 function asAdd(d,per,k){if(per==='semanal'){const t=new Date(d+'T12:00:00');t.setDate(t.getDate()+7*k);return t.toISOString().slice(0,10)}
   const[y,m,dd]=P(d),[y2,m2]=addM(y,m,(asMeses[per]||1)*k);return D(y2,m2,Math.min(dd,dim(y2,m2)))}
@@ -691,8 +691,13 @@ async function asMigrar6(){if(S.cfg.migAssin6||!S.cfg.migAssin5||!db||!['assin',
 async function asMigrar7(){if(S.cfg.migAssin7||!S.cfg.migAssin6||!db||!LD.has('assin'))return;const o={...S.cfg,migAssin7:true};S.cfg=o;if(!await put('config','geral',o))return;
   const cm=S.assin.fx_claudemax;if(cm)await put('assin','fx_claudemax',{...cm,v:550,moeda:'BRL',obs:'Cobrado todo dia 24 no cartão PicPay: R$ 550,00.'});
   const l=L().find(x=>x.as==='fx_claudemax'&&x.d==='2026-12-24');if(l&&/US\$/.test(l.obs||''))await put('lanc',l.id,{...S.lanc[l.id],obs:''})}
+async function asMigrar8(){if(S.cfg.migAssin8||!S.cfg.migAssin7||!db||!['assin','cards','lanc','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin8:true};S.cfg=o;if(!await put('config','geral',o))return;
+  const pp=Object.keys(S.cards).find(k=>/picpay/i.test(S.cards[k].nome||''))||'picpay';
+  const id=Object.keys(S.assin).find(k=>/crunchyroll/i.test(S.assin[k].nome||''))||'as_crunchyroll';
+  await put('assin',id,{...(S.assin[id]||{at:Date.now()}),nome:'Crunchyroll',cat:'Streaming e entretenimento',rec:'recorrente',per:'anual',v:178.9,moeda:'BRL',prox:'2027-12-24',data:'',forma:'Cartão de crédito',card:pp,st:'ativa',obs:'1º ano: R$ 119,00, pago em 24/12/2026. A partir da renovação: R$ 178,90 por ano.'});
+  if(!L().some(x=>x.as===id&&x.d==='2026-12-24')&&S.cards[pp])await put('lanc','cc_crunchy_20261224',{tp:'s',st:'pend',v:119,desc:'Crunchyroll – assinatura anual',quem:'Crunchyroll',cat:'Assinaturas e ferramentas',d:'2026-12-24',pg:'',forma:'Cartão de crédito',card:pp,conta:'',venc:dueFor(S.cards[pp],'2026-12-24',0),obs:'',as:id,at:Date.now()})}
 let asRun=false,asDeNovo=false;
-async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7()}}while(asDeNovo)}finally{asRun=false}}
+async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7();await asMigrar8()}}while(asDeNovo)}finally{asRun=false}}
 async function asMig1(){if(S.cfg.migAssin)return;if(!db||!['fixas','assin','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin:true};S.cfg=o;if(!await put('config','geral',o))return;
   for(const[id,f]of Object.entries(S.fixas)){if(f.cat!=='Assinaturas e ferramentas'||S.assin[id])continue;
     const a={nome:f.nome,cat:/claude|gemini|gpt|ia\b/i.test(f.nome)?'Inteligência artificial':/cloud|drive|tb\b|google/i.test(f.nome)?'Armazenamento':'Outros',rec:'recorrente',per:'mensal',v:+f.v||0,moeda:f.moeda||'BRL',prox:'',forma:f.forma||'Cartão de crédito',card:f.card||'',st:f.st==='contratar'?'contratar':f.st==='cancelada'?'cancelada':'ativa',obs:f.obs||'',at:Date.now()};
