@@ -718,7 +718,7 @@ function formFixa(id){const f=id?S.fixas[id]:{tipo:'fixa',moeda:'BRL',st:'ativa'
 /* ---------- ferramentas e assinaturas ---------- */
 const ASST={ativa:'Ativa',teste:'Em teste grátis',contratar:'A contratar',cancelada:'Cancelada'};
 const ASPER={semanal:['Semanal','semana'],mensal:['Mensal','mês'],trimestral:['Trimestral','trimestre'],semestral:['Semestral','semestre'],anual:['Anual','ano']};
-const ASCAT=['Inteligência artificial','Streaming e entretenimento','Armazenamento','Design e vídeo','Produtividade','Plataformas','Domínio e hospedagem','Software','Marketing','Outros'];
+const ASCAT=['Inteligência artificial','Streaming e entretenimento','Serviços da empresa','Armazenamento','Design e vídeo','Produtividade','Plataformas','Domínio e hospedagem','Software','Marketing','Outros'];
 const asMeses={mensal:1,trimestral:3,semestral:6,anual:12};
 function asAdd(d,per,k){if(per==='semanal'){const t=new Date(d+'T12:00:00');t.setDate(t.getDate()+7*k);return t.toISOString().slice(0,10)}
   const[y,m,dd]=P(d),[y2,m2]=addM(y,m,(asMeses[per]||1)*k);return D(y2,m2,Math.min(dd,dim(y2,m2)))}
@@ -788,8 +788,12 @@ async function asMigrar11(){if(S.cfg.migAssin11||!S.cfg.migCt10||!db||!['assin',
   const nf=S.assin.fx_99freelas;if(nf&&!nf.dia)await put('assin','fx_99freelas',{...nf,dia:30})}
 async function asMigrar12(){if(S.cfg.migCt12||!S.cfg.migAssin11||!db||!['contas','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migCt12:true};S.cfg=o;if(!await put('config','geral',o))return;
   if(!S.contas.picpay_aiion&&!Object.values(S.contas).some(c=>/picpay/i.test(c.nome||'')&&/aiion/i.test(c.nome||'')))await put('contas','picpay_aiion',{nome:'PicPay AIION',tipo:'banco',banco:'PicPay',titular:'AIION LTDA',agencia:'',numero:'',saldoIni:'',saldoData:'',saldoReal:'',saldoRealData:'',obs:''})}
+async function asMigrar13(){if(S.cfg.migAssin13||!S.cfg.migCt12||!db||!['assin','cards','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin13:true};S.cfg=o;if(!await put('config','geral',o))return;
+  const cc=S.cards.c6_jhennifer?'c6_jhennifer':(Object.keys(S.cards).find(k=>/c6/i.test(S.cards[k].nome||''))||'');
+  const id=Object.keys(S.assin).find(k=>/pj ?hero/i.test(S.assin[k].nome||''))||'as_pjhero';
+  await put('assin',id,{...(S.assin[id]||{at:Date.now()}),nome:'PJ Hero – endereço virtual',cat:'Serviços da empresa',rec:'recorrente',per:'anual',v:960,moeda:'BRL',prox:'2027-03-25',dia:25,data:'',forma:'Cartão de crédito',card:cc,st:'ativa',obs:'Renovação do endereço virtual, plano anual.'})}
 let asRun=false,asDeNovo=false;
-async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7();await asMigrar8();await asMigrar9();await asMigrar10();await asMigrar11();await asMigrar12()}}while(asDeNovo)}finally{asRun=false}}
+async function asMigrar(){if(asRun){asDeNovo=true;return}asRun=true;try{do{asDeNovo=false;await asMig1();if(S.cfg.migAssin){await asMigrar2();await asMigrar3();await asMigrar4();await asMigrar5();await asMigrar6();await asMigrar7();await asMigrar8();await asMigrar9();await asMigrar10();await asMigrar11();await asMigrar12();await asMigrar13()}}while(asDeNovo)}finally{asRun=false}}
 async function asMig1(){if(S.cfg.migAssin)return;if(!db||!['fixas','assin','cfg'].every(k=>LD.has(k)))return;const o={...S.cfg,migAssin:true};S.cfg=o;if(!await put('config','geral',o))return;
   for(const[id,f]of Object.entries(S.fixas)){if(f.cat!=='Assinaturas e ferramentas'||S.assin[id])continue;
     const a={nome:f.nome,cat:/claude|gemini|gpt|ia\b/i.test(f.nome)?'Inteligência artificial':/cloud|drive|tb\b|google/i.test(f.nome)?'Armazenamento':'Outros',rec:'recorrente',per:'mensal',v:+f.v||0,moeda:f.moeda||'BRL',prox:'',forma:f.forma||'Cartão de crédito',card:f.card||'',st:f.st==='contratar'?'contratar':f.st==='cancelada'?'cancelada':'ativa',obs:f.obs||'',at:Date.now()};
