@@ -146,7 +146,7 @@ details.acc[open] .chev{transform:rotate(90deg)}
 <section id="v-assin" hidden><div class="hd"><div><h2>Ferramentas e assinaturas</h2><p>Quanto custa cada ferramenta, quando ela cobra e com o quê. Recorrentes e avulsas.</p></div><button class="pri" id="asNovo">+ Nova ferramenta</button></div>
 <div class="kpis" id="asK"></div><div id="asDol" class="box" style="display:none!important;flex-wrap:wrap;gap:12px;align-items:end;margin:-8px 0 24px"><label class="small mute" style="flex:1 1 200px">Cotação do dólar (R$)<input id="asUsd" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex.: 5,60"></label><label class="small mute" style="flex:1 1 140px">IOF no cartão (%)<input id="asIof" type="number" step="0.01" min="0" inputmode="decimal"></label><p class="small mute" style="flex:2 1 260px;margin:0">Usada para converter as assinaturas cobradas em dólar.</p></div><div class="grid2" style="display:none"><div class="box"><h3 style="margin-bottom:6px">Próximas cobranças · 30 dias</h3><div id="asProx"></div></div><div class="box"><h3 id="asMesT" style="margin-bottom:6px"></h3><div id="asMes"></div></div></div><div id="asList"></div></section>
 
-<section id="v-dividas" hidden><div class="hd"><div><h2>Dívidas</h2><p>Empréstimos, acordos e parcelamentos fora do cartão.</p></div><button class="pri" id="dNovo">+ Nova dívida</button></div><div class="kpis" id="dK"></div><div id="dList"></div></section>
+<section id="v-dividas" hidden><div class="hd"><div><h2>Dívidas</h2><p>Tudo o que você deve: cartões, empréstimos, parcelamentos e contas em aberto.</p></div><button class="pri" id="dNovo">+ Nova dívida</button></div><div class="kpis" id="dK"></div><div id="dList"></div></section>
 
 <section id="v-invest" hidden><div class="hd"><div><h2>Investimentos</h2><p>Dinheiro aplicado não é despesa: continua seu, só mudou de lugar.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="iRendB">+ Rendimento</button><button class="pri" data-new="i">+ Aplicação</button></div></div><div class="kpis" id="iK"></div><div class="cards" id="iCt"></div><div class="grid2"><div class="box"><h3>Aplicado por mês</h3><div class="bars" id="iMes"></div></div><div class="box"><h3>Últimas aplicações</h3><div id="iList"></div></div></div></section>
 
@@ -869,22 +869,92 @@ function asReg(id,d0){const a=S.assin[id];if(!a)return;const vb=asBRL(a);
     if(await put('assin',id,n)){close();toast('Cobrança registrada')}}}
 
 /* ---------- dívidas ---------- */
-function rDivs(){const ds=Object.entries(S.divs).map(([id,d])=>({id,...d})),rest=ds.reduce((t,d)=>t+divRest(d),0),parc=ds.filter(d=>divRest(d)>0).reduce((t,d)=>t+(+d.vp||0),0),contas=sum(L().filter(x=>x.tp==='s'&&x.st==='pend'));
-  kpis('#dK',[['Dívidas (restante)',rest],['Parcelas por mês',parc],['Contas e faturas em aberto',contas],['Quanto devo no total',rest+contas,'neg']]);
-  $('#dList').innerHTML=ds.length?`<div class="grid2">${ds.map(d=>{const n=+d.n||0,pg=+d.pagas||0,r=divRest(d);return`<div class="box"><div style="display:flex;justify-content:space-between;gap:10px"><div><h3>${esc(d.nome)}</h3><div class="small mute">${esc(d.credor||'')}${d.dia?' · vence dia '+esc(d.dia):''}</div></div><button class="tiny" data-ed="${esc(d.id)}">Editar</button></div><div style="font-family:Syne,sans-serif;font-size:28px;font-weight:700;margin-top:12px" class="${r?'neg':'pos'}">${r?brl(r):'Quitada'}</div><div class="bar" style="margin:10px 0"><i style="width:${n?pg/n*100:0}%"></i></div><div class="small mute">${pg} de ${n} parcelas · ${brl(d.vp)} cada</div>${d.obs?`<p class="small" style="margin:8px 0 0">${esc(d.obs)}</p>`:''}${r?`<button class="pri" style="margin-top:14px" data-pd="${esc(d.id)}">Paguei a parcela ${pg+1}</button>`:''}</div>`}).join('')}</div>`:'<div class="empty">Nenhuma dívida cadastrada.</div>'}
-$('#dList').addEventListener('click',async e=>{const ed=e.target.closest('[data-ed]');if(ed)return formDiv(ed.dataset.ed);const p=e.target.closest('[data-pd]');if(!p)return;
-  const id=p.dataset.pd,d=S.divs[id];if(!d)return;p.disabled=true;const k=(+d.pagas||0)+1;
-  if(!await put('lanc','dv_'+id+'_'+k,{tp:'s',st:'ok',v:+d.vp||0,desc:`${d.nome} – parcela ${k}/${d.n}`,quem:d.credor||'',cat:'Dívidas e empréstimos',d:today(),pg:today(),forma:'Pix',at:Date.now()}))return;
-  if(await put('divs',id,{...d,pagas:k}))toast('Parcela registrada como saída')});
+const DVTIPO=['Empréstimo pessoal','Empréstimo consignado','Financiamento','Cheque especial','Acordo / renegociação','Boleto parcelado','Dívida com pessoa','Outro'];
+const dvAberta=new Set();
+function dvData(d,k){const base=d.pv||'';if(base){const[y,m,dd]=P(base),[y2,m2]=addM(y,m,k-1),dia=+d.dia||dd;return D(y2,m2,Math.min(dia,dim(y2,m2)))}
+  if(!+d.dia)return'';const t=today(),[y,m]=P(t);let[y2,m2]=+t.slice(8,10)>+d.dia?addM(y,m,1):[y,m];[y2,m2]=addM(y2,m2,k-(+d.pagas||0)-1);return D(y2,m2,Math.min(+d.dia,dim(y2,m2)))}
+const dvPg=(id,k)=>S.lanc['dv_'+id+'_'+k];
+function dvInfo(d){const n=+d.n||0,pg=+d.pagas||0,vp=+d.vp||0,rest=Math.max(0,n-pg)*vp,tot=n*vp,prox=pg<n?dvData(d,pg+1):'';
+  return{n,pg,vp,rest,tot,pago:pg*vp,juros:+d.vc>0?tot-(+d.vc):null,prox,atras:!!prox&&prox<today()}}
+function rDivs(){const t=today(),t30=asAdd(t,'mensal',1);
+  const fs=faturas().filter(f=>f.aberto>0),porCard={};for(const f of fs)(porCard[f.card]||(porCard[f.card]=[])).push(f);
+  const ds=Object.entries(S.divs).map(([id,d])=>({id,...d,i:dvInfo(d)}));
+  const contas=L().filter(x=>x.tp==='s'&&x.st==='pend'&&!x.card).sort((a,b)=>(a.venc||a.d||'')<(b.venc||b.d||'')?-1:1);
+  const grp={};for(const x of L()){if(x.tp!=='s'||!x.parc||x.st==='canc')continue;const k=x.grp||(x.desc||'').replace(/\s*\(?\d+\/\d+\)?\s*$/,'');(grp[k]||(grp[k]=[])).push(x)}
+  const parcs=Object.entries(grp).map(([k,it])=>{it.sort((a,b)=>(a.venc||a.d)<(b.venc||b.d)?-1:1);const pend=it.filter(x=>x.st==='pend');return{k,it,pend,rest:sum(pend),n:+(it[0].parc||'').split('/')[1]||it.length,pagas:it.filter(x=>x.st==='ok').length,vp:+it[0].v||0,card:it[0].card,prox:pend[0]?.venc||pend[0]?.d||''}}).filter(g=>g.pend.length);
+  const tCard=sum(fs.map(f=>({v:f.aberto}))),tDiv=ds.reduce((s,d)=>s+d.i.rest,0),tCt=sum(contas);
+  let v30=fs.filter(f=>f.venc<=t30).reduce((s,f)=>s+f.aberto,0)+sum(contas.filter(x=>(x.venc||x.d||'')<=t30));
+  for(const d of ds)for(let k=d.i.pg+1;k<=d.i.n;k++){const dt=dvData(d,k);if(!dt||dt>t30)break;v30+=d.i.vp}
+  kpis('#dK',[['Quanto devo no total',tCard+tDiv+tCt,'neg','cartões + empréstimos + contas'],['Cartões de crédito',tCard,'',fs.length+' fatura(s) em aberto'],['Empréstimos e acordos',tDiv,'',ds.filter(d=>d.i.rest>0).length+' ativo(s)'],['Contas em aberto',tCt,'',contas.length+' conta(s) fora do cartão'],['Vence em 30 dias',v30,'neg','até '+br(t30)]]);
+  const sec=(tit,sub,body)=>`<h3 style="margin:26px 0 4px">${tit}</h3><p class="small mute" style="margin:0 0 10px">${sub}</p>${body}`;
+  const chev='<span class="chev" aria-hidden="true">›</span>';
+  // cartões
+  const cards=Object.entries(porCard).map(([cid,fl])=>{const c=S.cards[cid]||{nome:'Cartão'},tot=fl.reduce((s,f)=>s+f.aberto,0),lim=+c.limite||0,venc=fl.some(f=>f.venc<t);
+    return`<details class="acc" data-dv="c:${esc(cid)}"${dvAberta.has('c:'+cid)?' open':''}><summary><div><div class="nm">${esc(c.nome)}${venc?' <span class="chip late">Vencida</span>':''}</div><div class="sub">${c.final?'final '+esc(c.final)+' · ':''}próxima fatura ${br(fl[0].venc)}: ${brl(fl[0].aberto)}</div></div><div style="display:flex;align-items:center;gap:12px"><div class="val neg">${brl(tot)}</div>${chev}</div></summary>
+    <div class="in"><div class="meta"><div>Limite<b>${lim?brl(lim):'—'}</b></div><div>Usado<b class="neg">${brl(tot)}</b></div><div>Livre<b class="pos">${lim?brl(lim-tot):'—'}</b></div><div>Fecha / vence<b>dia ${esc(c.fecha||'—')} / dia ${esc(c.vence||'—')}</b></div></div>
+    ${fl.map(f=>`<div class="row"><div class="t"><div>Fatura que vence em ${br(f.venc)}</div><div class="small mute">${f.items.filter(i=>i.st==='pend').map(i=>esc(i.desc)+(i.parc?' ('+esc(i.parc)+')':'')).join(' · ')}</div></div><div style="display:flex;align-items:center;gap:10px"><div class="v neg">${brl(f.aberto)}</div><button class="tiny" data-fat="${esc(f.card+'|'+f.venc)}">Pagar</button></div></div>`).join('')}</div></details>`}).join('');
+  // empréstimos
+  const emps=ds.sort((a,b)=>(b.i.rest>0)-(a.i.rest>0)||((a.i.prox||'9')<(b.i.prox||'9')?-1:1)).map(d=>{const i=d.i;
+    const linhas=[];for(let k=1;k<=i.n;k++){const p=dvPg(d.id,k),dt=dvData(d,k),paga=k<=i.pg;linhas.push(`<tr${p?` class="click" data-id="${esc(p.id)}"`:''}><td>${k}/${i.n}</td><td>${dt?br(dt):'—'}</td><td class="num">${brl(p?p.v:i.vp)}</td><td>${paga?`<span class="chip ok">Paga${p?.pg?' em '+br(p.pg):''}</span>`:dt&&dt<t?'<span class="chip late">Atrasada</span>':k===i.pg+1?'<span class="chip pend">Próxima</span>':'<span class="chip">A vencer</span>'}</td></tr>`)}
+    return`<details class="acc" data-dv="d:${esc(d.id)}"${dvAberta.has('d:'+d.id)?' open':''}><summary><div><div class="nm">${esc(d.nome)}${i.atras?' <span class="chip late">Atrasada</span>':i.rest?'':' <span class="chip ok">Quitada</span>'}</div><div class="sub">${esc([d.tipo,d.credor].filter(Boolean).join(' · '))}${i.prox?' · próxima '+br(i.prox):''}</div></div><div style="display:flex;align-items:center;gap:12px"><div style="text-align:end"><div class="val ${i.rest?'neg':'pos'}">${i.rest?brl(i.rest):'Quitada'}</div><div class="mini"><i style="width:${i.n?i.pg/i.n*100:0}%"></i></div></div>${chev}</div></summary>
+    <div class="in"><div class="meta">${+d.vc>0?`<div>Valor contratado<b>${brl(d.vc)}</b></div>`:''}<div>Total com juros<b>${brl(i.tot)}</b></div>${i.juros!==null?`<div>Juros e encargos<b class="neg">${brl(i.juros)}</b></div>`:''}${+d.jur>0?`<div>Taxa<b>${String(d.jur).replace('.',',')}% ao mês</b></div>`:''}<div>Parcela<b>${brl(i.vp)}</b></div><div>Pagas<b>${i.pg} de ${i.n} · ${brl(i.pago)}</b></div><div>Falta pagar<b class="neg">${brl(i.rest)}</b></div>${d.dc?`<div>Contratado em<b>${br(d.dc)}</b></div>`:''}${d.titular?`<div>Em nome de<b>${esc(d.titular)}</b></div>`:''}${d.conta&&S.contas[d.conta]?`<div>Debitada da<b>${esc(S.contas[d.conta].nome)}</b></div>`:''}</div>
+    ${d.obs?`<p class="small" style="margin:0 0 10px">${esc(d.obs)}</p>`:''}
+    <div class="scroll"><table><thead><tr><th>Parcela</th><th>Vencimento</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${i.rest?`<button class="pri tiny" data-pd="${esc(d.id)}">Paguei a parcela ${i.pg+1}</button>`:''}<button class="tiny" data-ed="${esc(d.id)}">Editar</button>${d.link?`<a class="lnk small" style="align-self:center" href="${esc(d.link)}" target="_blank" rel="noopener">Contrato / site</a>`:''}</div></div></details>`}).join('');
+  // parcelamentos
+  const pcs=parcs.map(g=>`<div class="row"><div class="t"><div>${esc(g.k)}</div><div class="small mute">${g.pagas} de ${g.n} pagas · ${brl(g.vp)} por parcela${g.card?' · '+esc(S.cards[g.card]?.nome||'cartão'):''}${g.prox?' · próxima '+br(g.prox):''}</div></div><div class="v neg">${brl(g.rest)}</div></div>`).join('');
+  // contas
+  const cts=contas.map(x=>{const v=x.venc||x.d;return`<div class="row"><div class="t"><div>${esc(x.desc)}</div><div class="small mute">${esc(x.quem||'')}${v?' · vence '+br(v):''}</div></div><div style="display:flex;align-items:center;gap:10px">${v&&v<t?'<span class="chip late">Vencida</span>':''}<div class="v neg">${brl(x.v)}</div><button class="tiny" data-pay="${esc(x.id)}">Paguei</button></div></div>`}).join('');
+  $('#dList').innerHTML=
+    sec('Cartões de crédito','Tudo o que está nas faturas em aberto, inclusive parcelas futuras.',cards?`<div class="lst">${cards}</div>`:'<div class="empty">Nenhuma fatura em aberto.</div>')+
+    sec('Empréstimos, financiamentos e acordos','Clique para ver todas as parcelas e registrar pagamentos.',emps?`<div class="lst">${emps}</div>`:'<div class="empty">Nenhum empréstimo cadastrado. Use + Nova dívida.</div>')+
+    sec('Compras parceladas','Parcelas que ainda faltam. Já estão somadas em Cartões de crédito ou em Contas em aberto.',pcs||'<div class="empty">Nenhuma compra parcelada em andamento.</div>')+
+    sec('Contas em aberto','Contas a pagar fora do cartão.',cts||'<div class="empty">Nenhuma conta em aberto.</div>')}
+$('#dList').addEventListener('toggle',e=>{const d=e.target.closest?.('details[data-dv]');if(d)d.open?dvAberta.add(d.dataset.dv):dvAberta.delete(d.dataset.dv)},true);
+$('#dList').addEventListener('click',e=>{const f=e.target.closest('[data-fat]');if(f){e.preventDefault();return confirmarFat(f.dataset.fat)}
+  const py=e.target.closest('[data-pay]');if(py)return confirmar(py.dataset.pay);
+  const ed=e.target.closest('[data-ed]');if(ed)return formDiv(ed.dataset.ed);
+  const p=e.target.closest('[data-pd]');if(p)return pagarParcela(p.dataset.pd);
+  const r=e.target.closest('tr[data-id]');if(r)formLanc(r.dataset.id)});
 $('#dNovo').onclick=()=>formDiv();
-function formDiv(id){const d=id?S.divs[id]:{pagas:0};
+function pagarParcela(id){const d=S.divs[id];if(!d)return;const i=dvInfo(d),k=i.pg+1,ids=Object.keys(S.contas).filter(c=>S.contas[c].tipo!=='investimento');
+  modal(`<h2 id="mTit">${esc(d.nome)} · parcela ${k}/${i.n}</h2><form id="mF" class="f">
+  <label>Valor pago (R$)<input id="ppV" type="number" step="0.01" min="0" inputmode="decimal" required value="${i.vp?i.vp.toFixed(2):''}"></label>
+  <label>Data do pagamento<input id="ppD" type="date" required value="${today()}"></label>
+  <label class="w">Saiu de qual conta<select id="ppC">${ctOpts(d.conta&&S.contas[d.conta]?d.conta:ids[0]||'')}</select></label>
+  <label>Forma<select id="ppF">${opts(FORMAS.filter(f=>f!=='Cartão de crédito'),d.forma||'Pix')}</select></label>
+  <label>Comprovante<input id="ppA" type="file" accept="image/*,application/pdf"></label>
+  <label class="w">Observação<input id="ppO" placeholder="ex.: paga com juros de atraso"></label></form>
+  <p class="small mute" style="margin:8px 0 0">${i.prox?'Vencimento desta parcela: '+br(i.prox)+'. ':''}Entra como saída paga e a dívida passa para ${k} de ${i.n} pagas.</p>${acts(false)}`);
+  $('#mX').onclick=close;
+  $('#mF').onsubmit=async e=>{e.preventDefault();const v=r2(+$('#ppV').value);if(!(v>0)){toast('Informe o valor');return}
+    const arq=await subir($('#ppA'));if(arq===false)return;const dt=$('#ppD').value||today();
+    if(!await put('lanc','dv_'+id+'_'+k,{tp:'s',st:'ok',v,desc:`${d.nome} – parcela ${k}/${i.n}`,quem:d.credor||'',cat:'Dívidas e empréstimos',d:dt,pg:dt,venc:i.prox||'',conta:$('#ppC').value,forma:$('#ppF').value,obs:$('#ppO').value.trim(),comprov:arq?[arq]:[],dv:id,at:Date.now()}))return;
+    if(await put('divs',id,{...S.divs[id],pagas:k})){close();toast('Parcela '+k+' registrada')}}}
+function formDiv(id){const d=id?S.divs[id]:{pagas:0,tipo:'Empréstimo pessoal'},ids=Object.keys(S.contas).filter(c=>S.contas[c].tipo!=='investimento');
   modal(`<h2 id="mTit">${id?'Editar dívida':'Nova dívida'}</h2><form id="mF" class="f">
-  <label class="w">Nome<input id="yN" required value="${esc(d.nome||'')}" placeholder="ex.: empréstimo, acordo"></label><label class="w">Credor<input id="yC" value="${esc(d.credor||'')}"></label>
-  <label>Nº de parcelas<input id="yT" type="number" min="1" required value="${esc(d.n||'')}"></label><label>Parcelas já pagas<input id="yP" type="number" min="0" value="${esc(d.pagas||0)}"></label>
-  <label>Valor da parcela (R$)<input id="yV" type="number" step="0.01" inputmode="decimal" required value="${esc(d.vp||'')}"></label><label>Dia do vencimento<input id="yD" type="number" min="1" max="31" value="${esc(d.dia||'')}"></label>
-  <label class="w">Observações<textarea id="yO" rows="2">${esc(d.obs||'')}</textarea></label></form>${acts(!!id)}`);
+  <label class="w">Nome<input id="yN" required value="${esc(d.nome||'')}" placeholder="ex.: empréstimo Nubank, acordo Serasa"></label>
+  <label>Tipo<select id="yTp">${opts(DVTIPO,d.tipo||'Outro')}</select></label>
+  <label>Credor<input id="yC" value="${esc(d.credor||'')}" placeholder="banco, loja ou pessoa"></label>
+  <label>Em nome de<select id="yTi">${opts(['AIION LTDA','Jhennifer'],d.titular||'AIION LTDA')}</select></label>
+  <label>Data da contratação<input id="yDc" type="date" value="${esc(d.dc||'')}"></label>
+  <label>Valor contratado (R$)<input id="yVc" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(d.vc||'')}" placeholder="o que você recebeu"></label>
+  <label>Juros (% ao mês, opcional)<input id="yJ" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(d.jur||'')}"></label>
+  <label>Nº de parcelas<input id="yT" type="number" min="1" required value="${esc(d.n||'')}"></label>
+  <label>Valor da parcela (R$)<input id="yV" type="number" step="0.01" min="0" inputmode="decimal" required value="${esc(d.vp||'')}"></label>
+  <label>1º vencimento<input id="yPv" type="date" value="${esc(d.pv||'')}"></label>
+  <label>Parcelas já pagas<input id="yP" type="number" min="0" value="${esc(d.pagas||0)}"></label>
+  <label class="w">Paga pela conta<select id="yCo">${opts([['','— escolher na hora —'],...ids.map(c=>[c,S.contas[c].nome])],d.conta||'')}</select></label>
+  <label class="w">Link do contrato ou do site<input id="yL" type="url" value="${esc(d.link||'')}" placeholder="https://"></label>
+  <label class="w">Observações<textarea id="yO" rows="2">${esc(d.obs||'')}</textarea></label></form>
+  <p class="small mute" id="yRes" style="margin:8px 0 0"></p>${acts(!!id)}`);
+  const res=()=>{const n=+$('#yT').value||0,vp=+$('#yV').value||0,vc=+$('#yVc').value||0;$('#yRes').textContent=n&&vp?`Total a pagar: ${brl(n*vp)}${vc?' · juros e encargos: '+brl(n*vp-vc):''}`:''};
+  for(const k of['#yT','#yV','#yVc'])$(k).oninput=res;res();
   $('#mX').onclick=close;delBtn(async()=>{if(await rm('divs',id)){close();toast('Dívida excluída')}});
-  $('#mF').onsubmit=async e=>{e.preventDefault();if(await put('divs',id||nid('d'),{nome:$('#yN').value.trim(),credor:$('#yC').value.trim(),n:+$('#yT').value||0,pagas:+$('#yP').value||0,vp:r2(+$('#yV').value||0),dia:+$('#yD').value||0,obs:$('#yO').value.trim()})){close();toast('Salvo')}}}
+  $('#mF').onsubmit=async e=>{e.preventDefault();const pv=$('#yPv').value;
+    const o={...(id?S.divs[id]:{}),nome:$('#yN').value.trim(),tipo:$('#yTp').value,credor:$('#yC').value.trim(),titular:$('#yTi').value,dc:$('#yDc').value,vc:r2(+$('#yVc').value||0),jur:+$('#yJ').value||0,n:+$('#yT').value||0,vp:r2(+$('#yV').value||0),pv,dia:pv?+pv.slice(8,10):(+(id&&S.divs[id].dia)||0),pagas:+$('#yP').value||0,conta:$('#yCo').value,link:$('#yL').value.trim(),obs:$('#yO').value.trim()};
+    if(!o.nome){toast('Informe o nome');return}if(o.pagas>o.n){toast('Parcelas pagas maior que o total');return}
+    if(await put('divs',id||nid('d'),o)){close();toast('Salvo')}}}
 
 /* ---------- investimentos ---------- */
 function rInvest(){const ics=Object.entries(S.contas).filter(([i,c])=>c.tipo==='investimento');
